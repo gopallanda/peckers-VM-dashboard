@@ -1,0 +1,159 @@
+# ===========================================================================
+# Daily KPI charts (Vita Mojo -> Supabase) -- added 2026-12-01
+#
+# Pulls ONLY the three daily Executive-Dashboard charts into their own tables
+# (vm_daily_net_sales_by_channel_raw, vm_daily_orders_by_channel_raw,
+# vm_daily_customer_metrics_raw -> vm_v_daily_kpi). See docs/daily-kpi.md.
+#
+# WHY A SEPARATE WORKFLOW: daily-net-sales.yml (00:30) feeds Sauce Management
+# and must finish inside its 20-minute cap. sync.js loads only after every
+# pull, so a timeout there loses Gross Sales too. Keeping these three charts
+# out of that job means they can never make the Sauce feed stale.
+#
+# CANNOT TOUCH /api/sauce/health: DAILY_CHARTS below is hard-coded to
+# non-critical charts only, and sync.js writes NO vm_daily_sync_runs row when
+# no critical chart is selected (HAS_CRITICAL). There is deliberately no
+# `charts` input, so a manual run cannot add 'Gross Sales' either.
+#
+# SCHEDULE: no `schedule:` block, same reason as daily-net-sales.yml. A
+# cron-job.org job POSTs a workflow_dispatch at 01:00 Europe/London:
+#
+#   POST https://api.github.com/repos/<owner>/<repo>/actions/workflows/
+#        daily-kpi.yml/dispatches      body: {"ref":"main"}
+#
+# TIMING: 01:00 + 25 min cap = 01:25 at the latest, before the Monday weekly
+# sync at 01:30 UTC (in winter London = UTC; in BST 01:00 London is 00:00 UTC).
+# The 00:30 job is hard-killed at 00:50, so this never waits behind it.
+# Do not raise the timeout without moving this schedule.
+# ===========================================================================
+
+name: Daily VM Hub → Supabase KPI charts
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: 'Re-run a specific range: first business date (YYYY-MM-DD). Must be set together with end_date. Keep ranges short -- backfills run locally (docs/daily-kpi.md §4).'
+        required: false
+      end_date:
+        description: 'Re-run a specific range: last business date (YYYY-MM-DD). Must be set together with start_date.'
+        required: false
+
+# Same group as daily-net-sales.yml: the two must never hold a VM Hub session
+# at the same time. Queue, never cancel.
+concurrency:
+  group: vm-daily
+  cancel-in-progress: false
+
+jobs:
+  daily-kpi:
+    name: Daily KPI charts → Supabase
+    runs-on: ubuntu-latest
+
+    # 3 charts x 2 stores x 3 days = 18 pulls (~14 s each locally, up to ~30 s
+    # on Actions) plus ~3 min setup. See the TIMING note above before changing.
+    timeout-minutes: 25
+
+    env:
+      VM_HUB_URL: https://hub.vitamojo.com
+      VM_HUB_EMAIL: ${{ secrets.VM_HUB_EMAIL }}
+      VM_HUB_PASSWORD: ${{ secrets.VM_HUB_PASSWORD }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      STORES: 'Peckers Hitchin,Peckers Stevenage'
+      HEADLESS: '1'
+      DEBUG_SHOTS: '1'
+      DAILY_START_DATE: ${{ github.event.inputs.start_date || '' }}
+      DAILY_END_DATE: ${{ github.event.inputs.end_date || '' }}
+      DAILY_LOOKBACK_DAYS: '3'
+      # Hard-coded. Non-critical charts only -- see the header.
+      DAILY_CHARTS: 'Net Sales by Channel,Number of Orders by channel (fulfilment date),New vs return customer metrics'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium + system deps
+        run: npx playwright install --with-deps chromium
+
+      - name: Restore saved VM Hub session (optional)
+        run: |
+          if [ -n "${{ secrets.VM_AUTH_JSON }}" ]; then
+            printf '%s' "${{ secrets.VM_AUTH_JSON }}" > auth.json
+            echo "[setup] Restored auth.json from VM_AUTH_JSON secret."
+          else
+            echo "[setup] VM_AUTH_JSON not set — auto-auth will log in fresh."
+          fi
+
+      - name: Authenticate with VM Hub
+        run: node src/auto-auth.js
+
+      - name: Guard — no critical chart selected
+        # Belt and braces for the health-check guarantee: refuse to run if the
+        # selection ever includes a critical chart (i.e. 'Gross Sales').
+        run: |
+          node -e "const r=require('./src/daily/config').DAILY_REPORTS; const c=r.filter(x=>x.critical); if(c.length){console.error('Critical chart selected: '+c.map(x=>x.chart).join(', ')); process.exit(1)} console.log('[guard] charts: '+r.map(x=>x.chart).join(' | '))"
+
+      - name: Resolve business dates
+        id: dates
+        run: |
+          DATES=$(node -e "console.log(require('./src/daily/config').getBusinessDates().map(d=>d.businessDate).join(', '))")
+          echo "business_dates=$DATES" >> $GITHUB_OUTPUT
+          echo "[setup] Business dates to pull: $DATES"
+
+      - name: Run daily KPI sync
+        run: npm run sync:daily
+
+      - name: Upload debug artefacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-daily-kpi-debug-${{ github.run_id }}
+          path: |
+            debug/
+            downloads/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Email alert on failure
+        if: failure()
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_HOST }}
+          server_port: ${{ secrets.SMTP_PORT }}
+          username: ${{ secrets.SMTP_USER }}
+          password: ${{ secrets.SMTP_PASS }}
+          to: ${{ secrets.ALERT_EMAIL_TO }}
+          from: Peckers VM Daily Sync <${{ secrets.SMTP_USER }}>
+          subject: '[Peckers] Daily KPI charts sync FAILED'
+          body: |
+            The daily KPI charts sync (net by channel, orders, customers) failed.
+
+            Business dates attempted : ${{ steps.dates.outputs.business_dates || 'not resolved' }}
+            Run URL                  : ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            The Sauce Management feed is NOT affected: this job writes no
+            vm_daily_sync_runs row and never touches the Gross Sales table.
+            The nightly 3-day lookback re-pulls these dates tomorrow.
+
+      - name: Write job summary
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ Daily KPI charts sync completed" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ❌ Daily KPI charts sync failed — check logs above" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
+          echo "| Completed at | $(date -u '+%Y-%m-%d %H:%M UTC') |" >> $GITHUB_STEP_SUMMARY
+          echo "| Business dates | ${{ steps.dates.outputs.business_dates || 'not resolved' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Charts | ${DAILY_CHARTS} |" >> $GITHUB_STEP_SUMMARY

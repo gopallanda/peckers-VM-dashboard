@@ -124,6 +124,37 @@ const ALL_DAILY_REPORTS = [
     critical: false,
     feeds: 'Daypart net heat map + Labour Cost weekday breakdown (peckers-cashflow)',
   },
+
+  // -- Daily Executive-Dashboard KPIs. Added 2026-12-01. ---------------------
+  // Same three charts the weekly vm_v_weekly_base is built from, pulled one day
+  // at a time and joined in vm_v_daily_kpi (sql/daily_kpi.sql).
+  //
+  // 'Net Sales by Channel' was reconciled at 0.00 against the weekly data in
+  // 2026-08 (see the Gross Sales note above). The other two were probed with a
+  // single-day window on 2026-12-01 (scripts/probe-daily-charts.js): both
+  // return that day's figures, but every CSV date column is unreliable (Monday
+  // labels, header name flips with pull order), so views key on week_start
+  // only. 'New vs return customer metrics' fails on the first token for the
+  // second store under the chart and recovers on withRetry — as in the weekly
+  // sync. Daily customer counts do not sum to weekly ones; that is expected.
+  {
+    chart: 'Net Sales by Channel',
+    table: 'vm_daily_net_sales_by_channel_raw',
+    critical: false,
+    feeds: 'vm_v_daily_kpi (net, channel split, AOV)',
+  },
+  {
+    chart: 'Number of Orders by channel (fulfilment date)',
+    table: 'vm_daily_orders_by_channel_raw',
+    critical: false,
+    feeds: 'vm_v_daily_kpi (orders, AOV)',
+  },
+  {
+    chart: 'New vs return customer metrics',
+    table: 'vm_daily_customer_metrics_raw',
+    critical: false,
+    feeds: 'vm_v_daily_kpi (new / returning customers)',
+  },
 ];
 
 function env(name, fallback) {

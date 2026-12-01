@@ -47,7 +47,7 @@ on:
         description: 'Re-run a specific range: last business date (YYYY-MM-DD). Must be set together with start_date.'
         required: false
       charts:
-        description: 'Restrict to specific charts, comma-separated and matched EXACTLY (e.g. "Gross Sales"). Blank = all. Use "Gross Sales" alone as a kill switch if a newly-added chart starts failing.'
+        description: 'Restrict to specific charts, comma-separated and matched EXACTLY (e.g. "Gross Sales"). Blank = Gross Sales + Net Sales by Hour (the KPI charts run in daily-kpi.yml). Use "Gross Sales" alone as a kill switch if a newly-added chart starts failing.'
         required: false
 
 # Never cancel a running daily sync — queue a new one instead. Two concurrent
@@ -87,7 +87,10 @@ jobs:
       DAILY_START_DATE: ${{ github.event.inputs.start_date || '' }}
       DAILY_END_DATE: ${{ github.event.inputs.end_date || '' }}
       DAILY_LOOKBACK_DAYS: '3'
-      # Blank = every chart in ALL_DAILY_REPORTS (the nightly default).
+      # Pinned to the two charts this job has always run. Since 2026-12-01
+      # ALL_DAILY_REPORTS also holds three KPI charts; those run in their own
+      # workflow (daily-kpi.yml, 01:00) so they can never push THIS job past its
+      # 20-minute cap and take the Sauce feed stale. Do not blank this default.
       #
       # Setting this to 'Gross Sales' restores the pre-2026-09-24 behaviour
       # exactly, from the Actions UI, with no code change and no deploy — the
@@ -98,7 +101,7 @@ jobs:
       # /api/sauce/health's staleness clock. That is intended for backfills, but
       # it also means the health check will keep ageing while such a run is the
       # only thing happening. Do not leave a non-critical-only value set here.
-      DAILY_CHARTS: ${{ github.event.inputs.charts || '' }}
+      DAILY_CHARTS: ${{ github.event.inputs.charts || 'Gross Sales,Net Sales by Hour' }}
 
     steps:
       - name: Checkout repository

@@ -24,6 +24,12 @@
 > feed stale. `DAILY_CHARTS='Gross Sales'` restores the exact previous
 > behaviour with no deploy.
 
+> **2026-12-01 — three more charts.** `Net Sales by Channel`, `Number of Orders
+> by channel (fulfilment date)` and `New vs return customer metrics`, each in its
+> own table, all `critical: false`, joined in `vm_v_daily_kpi`. See
+> **`daily-kpi.md`**, and its §5 before deploying: the nightly run goes from 12
+> to 30 pulls.
+
 One **gross sales** figure per store per business day, pulled from Vita Mojo
 every night and served to the Sauce Management project over HTTP.
 
