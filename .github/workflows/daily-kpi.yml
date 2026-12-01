@@ -48,7 +48,7 @@ concurrency:
 jobs:
   daily-kpi:
     name: Daily KPI charts → Supabase
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     # 3 charts x 2 stores x 3 days = 18 pulls (~14 s each locally, up to ~30 s
     # on Actions) plus ~3 min setup. See the TIMING note above before changing.
