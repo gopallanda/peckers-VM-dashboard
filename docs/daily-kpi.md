@@ -7,6 +7,11 @@ daily pipeline, not a new pipeline)
 Read `daily-net-sales.md` and `daily-net-sales-by-hour.md` first. This covers
 only what was added on top of them.
 
+> Since 2026-12-23 `daily-kpi.yml` also pulls `Meal Deals Sold`
+> (`vm_daily_meal_deals_sold_raw` → `vm_v_daily_meal_deals`). See
+> `daily-meal-deals.md`. With no `DAILY_CHARTS` set, `sync:daily` now pulls six
+> charts, not five.
+
 ---
 
 ## 1. What was added

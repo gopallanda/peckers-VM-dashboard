@@ -18,6 +18,7 @@
     "reconcile:daily-hourly": "node scripts/reconcile-daily-hourly.js",
     "probe:daily-charts": "node scripts/probe-daily-charts.js",
     "reconcile:daily-kpi": "node scripts/reconcile-daily-kpi.js",
+    "reconcile:daily-meal-deals": "node scripts/reconcile-daily-meal-deals.js",
     "backfill:daily": "node scripts/backfill-daily.js",
     "live-probe": "node scripts/live-probe.js",
     "import:exec": "node src/import_exec_excel.js",

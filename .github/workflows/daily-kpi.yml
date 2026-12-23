@@ -4,6 +4,8 @@
 # Pulls ONLY the three daily Executive-Dashboard charts into their own tables
 # (vm_daily_net_sales_by_channel_raw, vm_daily_orders_by_channel_raw,
 # vm_daily_customer_metrics_raw -> vm_v_daily_kpi). See docs/daily-kpi.md.
+# Since 2026-12-23 also 'Meal Deals Sold' (vm_daily_meal_deals_sold_raw ->
+# vm_v_daily_meal_deals). See docs/daily-meal-deals.md.
 #
 # WHY A SEPARATE WORKFLOW: daily-net-sales.yml (00:30) feeds Sauce Management
 # and must finish inside its 20-minute cap. sync.js loads only after every
@@ -50,8 +52,11 @@ jobs:
     name: Daily KPI charts → Supabase
     runs-on: ubuntu-24.04
 
-    # 3 charts x 2 stores x 3 days = 18 pulls (~14 s each locally, up to ~30 s
-    # on Actions) plus ~3 min setup. See the TIMING note above before changing.
+    # 4 charts x 2 stores x 3 days = 24 pulls plus ~40 s setup. Measured on
+    # Actions 2026-12-14..23 with 3 charts (18 pulls): sync step 276-309 s,
+    # whole job 5.0-5.9 min, i.e. ~16 s a pull. 'Meal Deals Sold' adds 6 pulls,
+    # ~1.6 min (3 min even at 30 s a pull), so expect ~7-8.5 min. See the
+    # TIMING note above before changing.
     timeout-minutes: 25
 
     env:
@@ -65,8 +70,9 @@ jobs:
       DAILY_START_DATE: ${{ github.event.inputs.start_date || '' }}
       DAILY_END_DATE: ${{ github.event.inputs.end_date || '' }}
       DAILY_LOOKBACK_DAYS: '3'
-      # Hard-coded. Non-critical charts only -- see the header.
-      DAILY_CHARTS: 'Net Sales by Channel,Number of Orders by channel (fulfilment date),New vs return customer metrics'
+      # Hard-coded. Non-critical charts only -- see the header. To drop the
+      # meal-deals chart again, remove 'Meal Deals Sold' from this list.
+      DAILY_CHARTS: 'Net Sales by Channel,Number of Orders by channel (fulfilment date),New vs return customer metrics,Meal Deals Sold'
 
     steps:
       - name: Checkout repository
@@ -135,7 +141,7 @@ jobs:
           from: Peckers VM Daily Sync <${{ secrets.SMTP_USER }}>
           subject: '[Peckers] Daily KPI charts sync FAILED'
           body: |
-            The daily KPI charts sync (net by channel, orders, customers) failed.
+            The daily KPI charts sync (net by channel, orders, customers, meal deals) failed.
 
             Business dates attempted : ${{ steps.dates.outputs.business_dates || 'not resolved' }}
             Run URL                  : ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

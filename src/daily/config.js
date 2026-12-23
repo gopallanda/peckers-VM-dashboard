@@ -155,6 +155,25 @@ const ALL_DAILY_REPORTS = [
     critical: false,
     feeds: 'vm_v_daily_kpi (new / returning customers)',
   },
+
+  // -- Daily meal deals (lunchtime deals). Added 2026-12-23. -----------------
+  // So "how many lunchtime deals did we sell yesterday" has an answer; the
+  // weekly vm_meal_deals_sold only has Mon-Sun totals. Feeds
+  // vm_v_daily_meal_deals (sql/daily_meal_deals.sql), see docs/daily-meal-deals.md.
+  //
+  // Probed 2026-12-23 (scripts/probe-daily-charts.js, 2026-12-15, both stores,
+  // both store orders): returns that day only (Hitchin 654.24 net against
+  // 6255.43 for the week and 1212.27 total net that day) and identical figures
+  // in either order. `week_commencing` is the containing MONDAY; the views key
+  // on week_start. Column ORDER flips between pulls (net_sales vs
+  // no_of_meal_deals first) -- harmless, load.js maps by header name.
+  // Meal deal names carry stray leading/trailing spaces; the view trims them.
+  {
+    chart: 'Meal Deals Sold',
+    table: 'vm_daily_meal_deals_sold_raw',
+    critical: false,
+    feeds: 'vm_v_daily_meal_deals (deals sold / net per deal per day, is_lunchtime)',
+  },
 ];
 
 function env(name, fallback) {
