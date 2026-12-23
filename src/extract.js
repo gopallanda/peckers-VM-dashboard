@@ -518,6 +518,14 @@ class QueryProcessorError extends Error {}
 class InvalidQueryError extends Error {}
 
 /**
+ * Thrown by extractReportForStoreWeek() when the CSV never arrived (gateway
+ * error, timeout, HTML, unparseable, no embed token). That is a failed pull,
+ * not an empty result, so it must reach withRetry() instead of being loaded
+ * as "nothing sold" or as a partial DOM table scrape.
+ */
+class CsvUnavailableError extends Error {}
+
+/**
  * Metabase's signed-embed CSV endpoint streams whatever rows it has computed and,
  * when the query processor aborts (heavy-query timeout / OOM), appends a JSON
  * error object as the final line, e.g.
@@ -590,12 +598,12 @@ async function captureViaCsv(
     }
     if (!resp || !resp.ok()) {
       console.warn(`[extract] CSV endpoint returned ${resp ? resp.status() : 'no response'} for ${tag}.`);
-      return null; // endpoint problem — let the caller try the table fallback
+      return null; // endpoint problem — the caller treats null as a failed pull
     }
 
     const text = await resp.text();
     if (/^\s*</.test(text)) {
-      console.warn('[extract] CSV endpoint returned HTML (not CSV) — falling back to table scrape.');
+      console.warn('[extract] CSV endpoint returned HTML (not CSV) — treating as a failed pull.');
       return null;
     }
     const errType = (text.match(/"error_type"\s*:\s*"([^"]+)"/) || [])[1];
@@ -708,11 +716,32 @@ async function extractReportForStoreWeek(page, opts) {
     captured = await captureViaCsv(page, tag);
   } catch (e) {
     if (e instanceof QueryProcessorError) throw e;
-    console.warn(`[extract] CSV export failed (${e.message}); will try table fallback.`);
+    console.warn(`[extract] CSV export failed (${e.message}).`);
     captured = null;
   }
-  if (!captured || !captured.rows.length) {
-    console.warn(`[extract] CSV returned ${captured ? 0 : 'null'} rows for ${tag} — falling back to DOM table scrape.`);
+  // CSV NEVER ARRIVED (502/503/504, timeout, HTML, parse error, no embed
+  // token): a failed pull, NOT an empty result. Throw so withRetry() re-runs a
+  // fresh Update; a persistent failure shows as FAIL and the previously stored
+  // rows are left standing.
+  //
+  // The DOM table scrape is deliberately NOT used here any more. Metabase
+  // virtualises the table, so it returns whatever happens to be rendered:
+  //   - Hitchin 2026-06-30 Meal Deals Sold, real CSV 502: scraped 0 rows,
+  //     loaded as "sold nothing" (loadStore deleted the day, inserted nothing);
+  //   - weekly vm_customer_metrics Stevenage 2026-05-25, CSV parse error:
+  //     scraped 0, loaded as 0;
+  //   - the same day with a FAKED 502 (2026-12-23 test): scraped 11 of the
+  //     real 24 rows -- a silent undercount.
+  // No log in this repo shows the scrape ever rescuing a pull.
+  if (!captured) {
+    throw new CsvUnavailableError(
+      `CSV unavailable for ${tag}; refusing to load a table scrape or an empty result.`
+    );
+  }
+  if (!captured.rows.length) {
+    // The CSV DID arrive with zero rows: a real empty result (store closed,
+    // nothing sold). Behaviour unchanged: try the table, else load 0 rows.
+    console.warn(`[extract] CSV returned 0 rows for ${tag} — falling back to DOM table scrape.`);
     captured = await captureViaTable(page);
     console.log(`[extract] DOM table fallback returned ${captured.rows.length} rows for ${tag}.`);
   } else {
@@ -746,5 +775,6 @@ module.exports = {
   parseCsvString,
   looksLikeFailedQuery,
   QueryProcessorError,
+  CsvUnavailableError,
   InvalidQueryError,
 };
